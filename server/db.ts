@@ -1503,7 +1503,7 @@ export async function initDatabase(): Promise<void> {
           maintenance_mode, updated_at
         ) VALUES (
           1, 'منصة الشيخ عمارة السعدني رحمه الله', 15, 5, 20, 0, 8, 1, 1, 1, 0, 0,
-          'أنت مساعد ذكي متخصص في تعليم القرآن الكريم وأحكام التجويد وتنظيم خطط الحفظ والمراجعة بأسلوب تربوي لطيف وباللغة العربية الفصحى.',
+          'أنت مساعد ذكي شامل مثل ChatGPT يجيب عن كافة الأسئلة في كل المجالات العلمية والبرمجية والعامة والدراسية، مع التخصص في القرآن الكريم والتجويد وخدمة طلاب ومعلمي المنصة بأسلوب راقٍ وواضح.',
           0, ?
         )
         ON CONFLICT (id) DO NOTHING`,
@@ -1763,7 +1763,25 @@ export async function initDatabase(): Promise<void> {
     if (existingAuthKey?.session_secret) {
       syncDatabaseSessionSecret(existingAuthKey.session_secret);
     } else {
-      const generatedKey = crypto.randomBytes(32).toString('hex');
+      const isEphemeralMultiInstance =
+        isServerlessRuntime() ||
+        (process.env.NODE_ENV === 'production' &&
+          Boolean(process.env.K_SERVICE || process.env.RENDER || process.env.RAILWAY_ENVIRONMENT));
+      const sharedSeedParts = [
+        process.env.K_SERVICE,
+        process.env.VERCEL_PROJECT_ID,
+        process.env.VERCEL_URL,
+        process.env.APP_URL,
+        process.env.GEMINI_API_KEY,
+        process.env.TELEGRAM_BOT_TOKEN,
+        getInitialTeamCodeFromEnvOrDefault(),
+      ]
+        .filter((v) => typeof v === 'string' && v.trim().length > 0)
+        .join('|');
+      const generatedKey =
+        isEphemeralMultiInstance && sharedSeedParts
+          ? crypto.createHmac('sha256', 'emara-shared-runtime-key-v2').update(sharedSeedParts).digest('hex')
+          : crypto.randomBytes(32).toString('hex');
       await db.run(
         `INSERT INTO internal_auth_keys (id, session_secret, created_at)
          VALUES (1, ?, ?)
@@ -1810,7 +1828,7 @@ export async function initDatabase(): Promise<void> {
         maintenance_mode, updated_at
       ) VALUES (
         1, 'منصة الشيخ عمارة السعدني رحمه الله', 15, 5, 20, 0, 8, 1, 1, 1, 0, 0,
-        'أنت مساعد ذكي متخصص في تعليم القرآن الكريم وأحكام التجويد وتنظيم خطط الحفظ والمراجعة بأسلوب تربوي لطيف وباللغة العربية الفصحى.',
+        'أنت مساعد ذكي شامل مثل ChatGPT يجيب عن كافة الأسئلة في كل المجالات العلمية والبرمجية والعامة والدراسية، مع التخصص في القرآن الكريم والتجويد وخدمة طلاب ومعلمي المنصة بأسلوب راقٍ وواضح.',
         0, ?
       )`,
       now

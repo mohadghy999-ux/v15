@@ -159,11 +159,14 @@ export default function App() {
   }, []);
 
   const [sessionRestored, setSessionRestored] = useState(() => Boolean(loadCachedSessionHint()));
+  const [sessionVerified, setSessionVerified] = useState(false);
 
   const restoreSession = useCallback(async () => {
     const startEpoch = authEpochRef.current;
     try {
-      const me = await apiRequest<AuthSession & { token?: string | null }>('/api/auth/me');
+      const me = await apiRequest<AuthSession & { token?: string | null }>('/api/auth/me', {
+        timeoutMs: typeof navigator !== 'undefined' && !navigator.onLine ? 1_200 : 8_000,
+      });
       if (authEpochRef.current !== startEpoch) return;
       if (me.token) {
         setMemoryToken(me.token);
@@ -196,6 +199,7 @@ export default function App() {
         setAuthNotice(err.message);
       }
     } finally {
+      setSessionVerified(true);
       setSessionRestored(true);
     }
   }, []);
@@ -318,11 +322,11 @@ export default function App() {
   );
 
   useEffect(() => {
-    if (!sessionRestored || !deviceCreds) return;
+    if (!sessionRestored || !sessionVerified || !deviceCreds) return;
     if (!session || session.impersonation) return;
     if (session.kind === 'user' && !session.user?.id) return;
     void linkCurrentUserToDevice(deviceCreds);
-  }, [sessionRestored, deviceCreds, session?.kind, session?.user?.id, session?.impersonation, linkCurrentUserToDevice]);
+  }, [sessionRestored, sessionVerified, deviceCreds, session?.kind, session?.user?.id, session?.impersonation, linkCurrentUserToDevice]);
 
   const handleAuthenticated = async (token: string, nextSession: AuthSession) => {
     authEpochRef.current += 1;
@@ -330,6 +334,7 @@ export default function App() {
     setMemoryToken(token);
     setImpersonationId(null);
     setSession(nextSession);
+    setSessionVerified(true);
     saveCachedSessionHint(nextSession);
     setTokenVersion((v) => v + 1);
     try {
@@ -406,6 +411,7 @@ export default function App() {
         user: null,
       };
       setSession(next);
+      setSessionVerified(true);
       saveCachedSessionHint(next);
     } else {
       const next: AuthSession = {
@@ -415,6 +421,7 @@ export default function App() {
         user: res.user,
       };
       setSession(next);
+      setSessionVerified(true);
       saveCachedSessionHint(next);
     }
     setTokenVersion((v) => v + 1);
@@ -475,6 +482,7 @@ export default function App() {
         user: null,
       };
       setSession(next);
+      setSessionVerified(true);
       saveCachedSessionHint(next);
     } else {
       const next: AuthSession = {
@@ -484,6 +492,7 @@ export default function App() {
         user: res.user,
       };
       setSession(next);
+      setSessionVerified(true);
       saveCachedSessionHint(next);
     }
     setTokenVersion((v) => v + 1);
@@ -582,7 +591,7 @@ export default function App() {
     setAuthNotice('اختر نوع الحساب الذي تريد إضافته أو تسجيل الدخول إليه (طالب، معلم، شيخ، أو فريق العمل).');
   };
 
-  if (!bootstrap || (!session && !sessionRestored)) {
+  if (!bootstrap || !sessionVerified) {
     return (
       <div className="min-h-screen calm-ambient-bg flex items-center justify-center px-4 text-sm text-slate-700" dir="rtl">
         {bootstrapError && !bootstrap ? (

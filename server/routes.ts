@@ -170,20 +170,54 @@ function parseCookieToken(req: Request): string | null {
   return null;
 }
 
+function isEmbeddedCrossSiteRequest(req: Request): boolean {
+  const secFetchSite = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+  const secFetchDest = String(req.headers['sec-fetch-dest'] || '').toLowerCase();
+  if (secFetchSite === 'cross-site' || secFetchDest === 'iframe') {
+    return true;
+  }
+  const origin = req.headers.origin;
+  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (typeof origin === 'string' && host) {
+    try {
+      return new URL(origin).host.toLowerCase() !== host;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 function setSessionCookie(req: Request, res: Response, token: string, maxAgeSeconds: number): void {
   const https = isHttpsRequest(req);
-  const attrs = https
+  if (!https) {
+    res.append(
+      'Set-Cookie',
+      `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax`
+    );
+    return;
+  }
+  const embedded = isEmbeddedCrossSiteRequest(req);
+  const attrs = embedded
     ? `Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=None; Partitioned`
-    : `Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; SameSite=Lax`;
+    : `Path=/; Max-Age=${maxAgeSeconds}; HttpOnly; Secure; SameSite=Lax`;
   res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; ${attrs}`);
 }
 
 function clearSessionCookie(req: Request, res: Response): void {
   const https = isHttpsRequest(req);
-  const attrs = https
-    ? 'Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned'
-    : 'Path=/; Max-Age=0; HttpOnly; SameSite=Lax';
-  res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; ${attrs}`);
+  if (!https) {
+    res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`);
+    return;
+  }
+  res.append('Set-Cookie', `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+  res.append(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
 }
 
 function verifyCookieMutationOrigin(req: Request): boolean {

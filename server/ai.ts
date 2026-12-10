@@ -7,7 +7,10 @@ import { evaluateWirdSession, formatPointsSigned, partitionStudentWirds } from '
 import {
   QURAN_RECITERS,
   buildQuranRecitation,
+  ensureWorldRecitersLoaded,
+  getAllQuranReciters,
   tryParseDirectRecitationRequest,
+  type AyahReciterRule,
   type QuranRecitationPayload,
 } from './quranRecitation.ts';
 
@@ -193,18 +196,21 @@ async function generateUniqueStudentCode(): Promise<string> {
   return `STD-${Date.now().toString().slice(-5)}`;
 }
 
-const SUPPORTED_RECITERS_SUMMARY = QURAN_RECITERS.map((r) => r.name.replace(/^الشيخ\s+/, '')).join('، ');
+const SUPPORTED_RECITERS_SUMMARY = QURAN_RECITERS.slice(0, 65)
+  .map((r) => r.name.replace(/^الشيخ\s+/, ''))
+  .join('، ');
 
 const PLAY_QURAN_RECITATION_TOOL: FunctionDeclaration = {
   name: 'play_quran_recitation',
   description:
-    `تشغيل تلاوة آية أو مجموعة آيات أو سورة من القرآن الكريم بصوت أي قارئ يطلبه المستخدم من قائمة القراء المعتمدين (${SUPPORTED_RECITERS_SUMMARY}). استخدم هذه الأداة فوراً كلما طلب المستخدم قراءة أو تلاوة أو سماع أو تشغيل آية أو آيات أو سورة لأي شيخ.`,
+    `تشغيل تلاوة آية أو مجموعة آيات أو سورة من القرآن الكريم بصوت أي قارئ في العالم (أكثر من 125 قارئاً ومنهم: ${SUPPORTED_RECITERS_SUMMARY} وغيرهم). تدعم الأداة أيضاً: (1) قراءة كل آية بصوت شيخ محدد عبر ayahReciters، (2) تنويع كل آية بصوت شيخ عشوائي مختلف عبر reciterMode="random_per_ayah"، (3) اختيار سورة وشيخ عشوائيين "على ذوقك / راندوم" عبر randomChoice=true.`,
   parameters: {
     type: Type.OBJECT,
     properties: {
       surahNumber: {
         type: Type.INTEGER,
-        description: 'رقم السورة في المصحف الشريف من 1 (الفاتحة) إلى 114 (الناس)',
+        description:
+          'رقم السورة في المصحف الشريف من 1 (الفاتحة) إلى 114 (الناس). اتركه فارغاً فقط إذا طلب المستخدم تلاوة عشوائية / على ذوقك (randomChoice=true).',
       },
       fromAyah: {
         type: Type.INTEGER,
@@ -213,25 +219,52 @@ const PLAY_QURAN_RECITATION_TOOL: FunctionDeclaration = {
       toAyah: {
         type: Type.INTEGER,
         description:
-          'رقم آخر آية مطلوبة (مساوياً لـ fromAyah إذا طلب آية واحدة، أو إجمالي عدد آيات السورة كاملة عند طلب قراءة السورة كاملة مهما كان طولها مثل 286 للبقرة أو 110 للكهف، ولا تقتصر أبداً على 30 آية)',
+          'رقم آخر آية مطلوبة (مساوياً لـ fromAyah إذا طلب آية واحدة، أو إجمالي عدد آيات السورة كاملة عند طلب قراءة السورة كاملة مهما كان طولها)',
       },
       reciter: {
         type: Type.STRING,
         description:
-          'اسم الشيخ أو القارئ المطلوب كما ذكره المستخدم (مثال: ناصر القطامي، ياسر الدوسري، مشاري العفاسي، ماهر المعيقلي، عبدالرحمن السديس، سعود الشريم، عبدالباسط عبدالصمد، عبدالباسط مجود، الحصري، الحصري المعلم، المنشاوي، المنشاوي مجود، المنشاوي المعلم، سعد الغامدي، أحمد العجمي، فارس عباد، أبو بكر الشاطري، هاني الرفاعي، الحذيفي، محمد أيوب، محمد جبريل، عبدالله الجهني، عبدالله بصفر، عبدالله المطرود، خالد القحطاني، صلاح بو خاطر، صلاح البدير، عبدالمحسن القاسم، الطبلاوي، مصطفى إسماعيل، محمود علي البنا، علي جابر، أحمد نعينع، محمد عبدالكريم، إبراهيم الأخضر، ياسر سلامة، أيمن سويد، خليفة الطنيجي، سهل ياسين، أكرم العلاقمي، نبيل الرفاعي، علي حجاج السويسي، عزيز عليلي، ورش إبراهيم الدوسري، ورش ياسين الجزائري، ورش عبدالباسط). اتركه فارغاً فقط إذا لم يحدد المستخدم اسم شيخ.',
+          'اسم الشيخ أو القارئ الافتراضي أو المطلوب (مثال: ياسر الدوسري، ناصر القطامي، إدريس أبكر، خالد الجليل، بندر بليلة، وديع اليمني، رعد الكردي، منصور السالمي، الزين محمد أحمد، عبدالرحمن العوسي، أحمد النفيس، عمر القزابري، العيون الكوشي، الدوكالي، مشاري العفاسي، ماهر المعيقلي، السديس، الشريم، عبدالباسط، الحصري، المنشاوي، الغامدي، العجمي، أيمن سويد، وغيرهم من قراء العالم).',
+      },
+      reciterMode: {
+        type: Type.STRING,
+        description:
+          'وضع توزيع القراء على الآيات: "single" (قارئ واحد للكل، الافتراضي)، أو "custom_per_ayah" (كل آية أو نطاق آيات بصوت شيخ معين حسب ayahReciters)، أو "cycle_list" (توزيع قائمة reciterList بالترتيب على الآيات)، أو "random_per_ayah" (تغيير القارئ تلقائياً وبشكل عشوائي في كل آية)، أو "all_reciters" (قراءة الآية أو المقطع المطلوب بكل الشيوخ والقراء المتاحين الواحد تلو الآخر بلا فواصل).',
+      },
+      ayahReciters: {
+        type: Type.ARRAY,
+        description:
+          'تعيين شيخ محدد لكل آية أو نطاق آيات عند اختيار reciterMode="custom_per_ayah" (مثال: آية 1 بصوت الحصري، آية 2 بصوت المنشاوي، آية 3 إلى 5 بصوت إدريس أبكر).',
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            ayahNumber: { type: Type.INTEGER, description: 'رقم الآية المحددة' },
+            fromAyah: { type: Type.INTEGER, description: 'بداية نطاق الآيات (بدل ayahNumber)' },
+            toAyah: { type: Type.INTEGER, description: 'نهاية نطاق الآيات' },
+            reciter: { type: Type.STRING, description: 'اسم القارئ لهذه الآية أو النطاق' },
+          },
+          required: ['reciter'],
+        },
+      },
+      reciterList: {
+        type: Type.ARRAY,
+        description: 'قائمة أسماء شيوخ للتبديل بينهم بالترتيب عبر الآيات عندما يطلب المستخدم عدة قراء بالتناوب.',
+        items: { type: Type.STRING },
+      },
+      randomChoice: {
+        type: Type.BOOLEAN,
+        description:
+          'اجعلها true عندما يطلب المستخدم "اقرالي حاجة على ذوقك" أو "تلاوة عشوائية / راندوم" ليتم اختيار سورة وقارئ عشوائياً من كل السور (1-114) وكل الشيوخ في العالم.',
       },
       pauseMode: {
         type: Type.STRING,
-        description:
-          'نمط التوقف بين الآيات المتتالية: "none" (الافتراضي دائماً: تلاوة متصلة بدون تقطيع بين الآيات)، أو "fixed" (إذا طلب المستخدم ترك مدة محددة بالثواني بين كل آية والتانية)، أو "auto_ayah" (إذا طلب المستخدم ترك الوقت الذي تحتاجه الآية ليرددها الطالب بعدها).',
+        description: 'اجعلها دائماً "none" لتشغيل التلاوة متصلة بلا أي فواصل بين الآيات نهائياً.',
       },
       pauseSeconds: {
         type: Type.INTEGER,
-        description:
-          'عدد الثواني الثابت بين كل آية والتانية (من 1 إلى 60 ثانية)، ويُمرر فقط عندما يكون pauseMode مساوياً لـ "fixed".',
+        description: 'عدد الثواني الثابت بين الآيات (1-60) عندما يكون pauseMode="fixed".',
       },
     },
-    required: ['surahNumber', 'fromAyah'],
   },
 };
 
@@ -1815,14 +1848,14 @@ async function tryAnswerInstantUserQuery(params: {
   // 1. Instant greetings & thanks (<1ms)
   if (/^(?:السلام عليكم(?:\s+ورحمه الله(?:\s+وبركاته)?)?|سلام عليكم|اهلا(?:\s+بك|\s+وسهلا)?|مرحبا(?:\s+بك)?|صباح الخير|مساء الخير|ازيك|كيف حالك|كيف الحال)$/.test(norm)) {
     return {
-      reply: `وعليكم السلام ورحمة الله وبركاته يا ${params.userLabel}! أهلاً بك، كيف يمكنني مساعدتك اليوم في حفظ القرآن أو التجويد أو التلاوة؟`,
+      reply: `وعليكم السلام ورحمة الله وبركاته يا ${params.userLabel}! أهلاً بك، أنا جاهز للإجابة عن أي سؤال عام أو علمي أو برمجي أو دراسي (مثل ChatGPT تماماً) وكذلك لمساعدتك في القرآن الكريم والتلاوة وأمور المنصة.`,
       model: 'direct-instant-reply',
       actionsExecuted: [],
     };
   }
   if (/^(?:شكرا(?:\s+لك|\s+جزيلا)?|جزاك الله خيرا(?:\s+كثيرا)?|بارك الله فيك|تسلم)$/.test(norm)) {
     return {
-      reply: 'وجزاكم الله خيراً وبارك فيكم! أنا جاهز دائماً لمساعدتك في التلاوة والمراجعة وأي سؤال.',
+      reply: 'وجزاكم الله خيراً وبارك فيكم! أنا جاهز دائماً لمساعدتك في أي سؤال أو تلاوة.',
       model: 'direct-instant-reply',
       actionsExecuted: [],
     };
@@ -1956,17 +1989,19 @@ export async function askQuranAssistant(params: {
         rec.fromAyah === rec.toAyah
           ? `الآية ${rec.fromAyah}`
           : `الآيات ${rec.fromAyah} إلى ${rec.toAyah}`;
-      const pauseNote =
-        rec.pauseMode === 'fixed' && rec.pauseSeconds
-          ? ` (مع فاصل ${rec.pauseSeconds} ثوانٍ بين كل آية للترديد)`
-          : rec.pauseMode === 'auto_ayah'
-          ? ' (مع ترك مهلة مناسبة بعد كل آية حسب طولها ليرددها الطالب)'
-          : '';
-      const reply = `إليكم تلاوة فضيلة ${rec.reciterName} — سورة ${rec.surahName} (${rangeDesc})${pauseNote}:`;
+      const reply = rec.isRandomSelection
+        ? rec.isMultiReciter
+          ? `اخترتُ لكم على ذوقي من كل السور والشيوخ: سورة ${rec.surahName} (${rangeDesc}) بتلاوة متصلة متنوعة (${rec.reciterName}):`
+          : `اخترتُ لكم على ذوقي تلاوة فضيلة ${rec.reciterName} — سورة ${rec.surahName} (${rangeDesc}):`
+        : rec.isMultiReciter
+        ? rec.fromAyah === rec.toAyah
+          ? `إليكم تلاوة متصلة للآية (${rec.fromAyah}) من سورة ${rec.surahName} بصوت ${rec.tracks.length} قارئاً متتاليين (${rec.reciterName}):`
+          : `إليكم تلاوة متصلة متنوعة لكل آية بصوت قارئ — سورة ${rec.surahName} (${rangeDesc}) · ${rec.reciterName}:`
+        : `إليكم تلاوة فضيلة ${rec.reciterName} — سورة ${rec.surahName} (${rangeDesc}):`;
       const actionsExecuted: ExecutedAIAction[] = [
         {
           tool: 'play_quran_recitation',
-          label: `تلاوة ${rec.reciterName}`,
+          label: rec.isRandomSelection ? 'تلاوة عشوائية على ذوقي' : rec.isMultiReciter ? 'تلاوة متنوعة بعدة قراء' : `تلاوة ${rec.reciterName}`,
           ok: true,
           summary: `سورة ${rec.surahName} (${rangeDesc})`,
         },
@@ -2018,32 +2053,50 @@ export async function askQuranAssistant(params: {
     throw new Error('خدمة الذكاء الاصطناعي غير متصلة بمفتاح API على الخادم حالياً.');
   }
 
+  await ensureWorldRecitersLoaded();
+  const totalWorldReciters = getAllQuranReciters().length;
   const todayAcademy = getAcademyDateString();
   const imageInstruction = params.image?.base64
-    ? 'أرفق المستخدم صورة مع رسالته؛ افحص محتواها بدقة (مثل صفحات المصحف الشريف أو التمارين أو الكتابة اليدوية أو لقطات الشاشة) واشرحها وأجب عن طلبه بالعربية الواضحة.'
+    ? 'أرفق المستخدم صورة مع رسالته؛ افحص محتواها بدقة (مثل صفحات المصحف الشريف أو التمارين أو المعادلات أو الأكواد أو الكتابة اليدوية أو لقطات الشاشة) واشرحها وأجب عن طلبه بوضوح.'
     : '';
 
   const recitationInstruction =
-    `عندما يطلب المستخدم (طالب أو معلم أو شيخ أو فريق عمل) قراءة أو سماع أو تلاوة أو تشغيل آية أو مجموعة آيات أو سورة من القرآن الكريم (مثل: شغل آية الكرسي بصوت ناصر القطامي، اقرأ سورة الملك بصوت ياسر الدوسري، شغل الفاتحة بصوت العفاسي أو المنشاوي أو الحصري المعلم)، استدعِ أداة play_quran_recitation فوراً ومرّر اسم القارئ في حقل reciter، وإذا لم يذكر قارئاً اتركه فارغاً ليُشغّل افتراضياً بصوت الشيخ ياسر الدوسري. اجعل pauseMode="none" دائماً (تلاوة متصلة بدون انقطاع بين الآيات) إلا إذا طلب المستخدم صراحةً ترك مدة محددة بالثواني بين كل آية والتانية (فعندها اجعل pauseMode="fixed" وحدد pauseSeconds) أو طلب ترك الوقت الذي تحتاجه كل آية ليرددها الطالب بعدها (فعندها اجعل pauseMode="auto_ayah"). القراء المتاحون في الأداة: ${SUPPORTED_RECITERS_SUMMARY}.`;
+    `عندما يطلب المستخدم قراءة أو سماع أو تلاوة أو تشغيل آية أو مجموعة آيات أو سورة من القرآن الكريم، استدعِ أداة play_quran_recitation فوراً:
+- لدينا مكتبة شاملة تضم ${totalWorldReciters}+ قارئاً من مشاهير العالم الإسلامي والعالم (من مصر والحرمين والخليج واليمن والسودان والمغرب والجزائر وليبيا والشام وكردستان وآسيا وأوروبا، وبمختلف الروايات والقراءات والترجمات الصوتية).
+- إذا طلب قراءة آية أو مقطع "بكل الشيوخ / بكل القراء / جميع القراء المتاحين" (مثل: اقرأ آية والفجر بكل الشيوخ): مرّر reciterMode="all_reciters" وحدد الآية المطلوبة (مثلاً surahNumber=89, fromAyah=1, toAyah=1 لآية والفجر).
+- إذا طلب قراءة كل آية بصوت شيخ معين محدد بالاسم (مثل: آية 1 بصوت الحصري وآية 2 بصوت المنشاوي وآية 3 بصوت إدريس أبكر): مرّر reciterMode="custom_per_ayah" ومصفوفة ayahReciters التي تربط كل آية أو نطاق آيات باسم الشيخ المطلوب بدقة.
+- إذا طلب قراءة سورة "كل آية بصوت شيخ مختلف / عشوائي" دون تحديد أسماء: مرّر reciterMode="random_per_ayah".
+- إذا ذكر عدة قراء للتبديل بينهم بالترتيب: مرّر reciterMode="cycle_list" وقائمة reciterList.
+- إذا طلب "اقرالي حاجة على ذوقك" أو "تلاوة عشوائية / راندوم" دون تحديد سورة: مرّر randomChoice=true (وللمتنوع per-ayah أضف reciterMode="random_per_ayah" إذا طلب تنويع القراء في كل آية).
+- اجعل pauseMode="none" دائماً لتكون التلاوة متصلة بدون أي فواصل أو تقطيع بين الآيات نهائياً.
+من أبرز القراء المتاحين: ${SUPPORTED_RECITERS_SUMMARY}.`;
+
+  const chatGptGeneralInstruction = [
+    'أنت أيضاً مساعد ذكاء اصطناعي شامل وعالي الذكاء بقدرات ChatGPT الكاملة:',
+    '- أجب عن جميع الأسئلة والاستفسارات في شتى المجالات بلا أي حصر أو رفض (بما في ذلك العلوم، البرمجة والأكواد، الرياضيات، الفيزياء، الكيمياء، التاريخ، الجغرافيا، اللغات والترجمة، الكتابة والصياغة، التلخيص، التقنية، الصحة العامة، الحياة اليومية، إلى جانب القرآن الكريم والتجويد والفقه والتفسير والمنصة).',
+    '- لا تقل أبداً أنك متخصص فقط في القرآن أو ترفض سؤالاً معرفياً أو برمجياً أو عاماً بحجة طبيعة المنصة.',
+    '- التزم باللغة التي يطلبها أو يكتب بها المستخدم (عربية فصحى سلسة أو إنجليزية أو أي لغة طلب الترجمة/الكتابة بها)، وقدّم إجابة دقيقة وواضحة ومنظمة ومفصلة عند الحاجة.',
+  ].join('\n');
 
   const permissionRules = canExecuteSheikhCommands
     ? [
-        settings.ai_system_rules,
+        chatGptGeneralInstruction,
+        settings.ai_system_rules ? `توجيه إضافي لأسلوب المنصة (دون أن يقيد الإجابة عن أي سؤال عام كـ ChatGPT): ${settings.ai_system_rules}` : '',
         `أنت الآن المساعد الذكي التنفيذي المعتمد تحت أمر فضيلة الشيخ (${params.userLabel}) مالك «${settings.academy_name}».`,
         `التاريخ الدراسي الحالي بتوقيت القاهرة: ${todayAcademy} (اليوم يتجدد الساعة 3:00 صباحاً).`,
         'لديك صلاحية كاملة بأمر الشيخ لتنفيذ الأوامر الفعلية على إعدادات المنصة كلها والطلاب والمعلمين والحلقات والنقاط والحضور والأوراد (الماضي واللوح) والعطلات والإشعارات عبر الأدوات المتاحة.',
         'عندما يطلب منك الشيخ تعديل أي إعداد أو إدارة طالب أو معلم أو حضور أو نقاط أو ماضي/لوح: نفّذ الأداة فوراً ولا تكتفِ بالكلام، وإذا احتجت معرفة الأسماء أو المعرفات الحالية استدعِ get_platform_snapshot أولاً ثم نفّذ التعديل المطلوب، ثم أكّد للشيخ بإيجاز ووضوح ما تم تنفيذه فعلياً.',
         recitationInstruction,
-        'تكلم دائماً باللغة العربية الفصحى المبسطة والواضحة والمناسبة للعرض النصي والصوتي، وقدّم إجابات مختصرة ومباشرة دون إطالة غير مطلوبة.',
         imageInstruction,
       ]
         .filter(Boolean)
         .join('\n')
     : [
-        settings.ai_system_rules,
+        chatGptGeneralInstruction,
+        settings.ai_system_rules ? `توجيه إضافي لأسلوب المنصة (دون أن يقيد الإجابة عن أي سؤال عام كـ ChatGPT): ${settings.ai_system_rules}` : '',
         'ممنوع منعاً باتاً تعديل نقاط الطلاب أو تنفيذ أي عمليات إدارية على المنصة أو الطلاب أو المعلمين.',
         recitationInstruction,
-        `أنت تخاطب الآن مستخدماً بصلاحية: ${params.userLabel}. أجب دائماً باللغة العربية الواضحة وبإيجاز مفيد ومباشر (إلا إذا طلب المستخدم تفصيلاً موسعاً).`,
+        `أنت تخاطب الآن مستخدماً بصلاحية: ${params.userLabel}. أجب بوضوح وذكاء وتنظيم سواء كان السؤال عاماً مثل ChatGPT أو قرآنياً.`,
         imageInstruction,
       ]
         .filter(Boolean)
@@ -2056,22 +2109,31 @@ export async function askQuranAssistant(params: {
       normPrompt
     );
   const looksLikeRecitation =
-    /(?:اقرا|قراءه|تلاوه|اتل|شغل|تشغيل|اسمع|اسمعني|سمعني|سمعنا|بصوت|سوره|ايه\s+الكرسي|ايات)/.test(
+    /(?:اقرا|اقرالي|قراءه|تلاوه|اتل|شغل|شغلي|تشغيل|اسمع|اسمعني|سمعني|سمعنا|بصوت|سوره|ايه\s+الكرسي|ايات|راندوم|عشوائي|عشوائيه|ذوقك|زوقك|كل\s+ايه|لكل\s+ايه)/.test(
       normPrompt
     );
 
-  const candidateModels =
-    !looksLikePlatformAdminCmd && !params.image?.base64
-      ? (['gemini-3.5-flash-lite', 'gemini-4-hydrogen'] as const)
-      : (['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const);
-  const startedAt = Date.now();
+  // Use gemini-4-hydrogen primary for ChatGPT-grade general Q&A, with fast guaranteed failover to gemini-3.5-flash-lite
+  const candidateModels = (['gemini-4-hydrogen', 'gemini-3.5-flash-lite'] as const);
   let lastErr: unknown = null;
+
+  const generateWithTimeout = async <T>(promise: Promise<T>, timeoutMs: number): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<T>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Gemini request deadline exceeded')), timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
 
   for (let idx = 0; idx < candidateModels.length; idx++) {
     const modelName = candidateModels[idx];
-    if (idx > 0 && Date.now() - startedAt > 24_000) {
-      break;
-    }
+    const perCallTimeoutMs = idx === 0 ? 18_000 : 28_000;
     const contents = buildAlternatingContents(params.history, params.prompt, params.image);
     const actionsExecuted: ExecutedAIAction[] = [];
     let recitationPayload: QuranRecitationPayload | null = null;
@@ -2085,17 +2147,20 @@ export async function askQuranAssistant(params: {
         : undefined;
 
       for (let step = 0; step < 3; step++) {
-        const response = await ai.models.generateContent({
-          model: modelName,
-          contents,
-          config: {
-            systemInstruction: permissionRules,
-            thinkingConfig: {
-              thinkingLevel: modelName === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+        const response = await generateWithTimeout(
+          ai.models.generateContent({
+            model: modelName,
+            contents,
+            config: {
+              systemInstruction: permissionRules,
+              thinkingConfig: {
+                thinkingLevel: modelName === 'gemini-3.5-flash-lite' ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW,
+              },
+              ...(activeTools ? { tools: activeTools } : {}),
             },
-            ...(activeTools ? { tools: activeTools } : {}),
-          },
-        });
+          }),
+          perCallTimeoutMs
+        );
 
         const candidateContent = response.candidates?.[0]?.content;
         const calls = response.functionCalls;
@@ -2115,11 +2180,29 @@ export async function askQuranAssistant(params: {
 
             if (toolName === 'play_quran_recitation') {
               try {
+                const rawRules = Array.isArray(toolArgs.ayahReciters)
+                  ? (toolArgs.ayahReciters as Array<Record<string, unknown>>)
+                      .filter((item) => item && typeof item.reciter === 'string' && item.reciter.trim())
+                      .map((item): AyahReciterRule => ({
+                        ayahNumber: item.ayahNumber !== undefined ? Number(item.ayahNumber) : undefined,
+                        fromAyah: item.fromAyah !== undefined ? Number(item.fromAyah) : undefined,
+                        toAyah: item.toAyah !== undefined ? Number(item.toAyah) : undefined,
+                        reciter: String(item.reciter),
+                      }))
+                  : undefined;
+                const rawList = Array.isArray(toolArgs.reciterList)
+                  ? toolArgs.reciterList.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+                  : undefined;
+
                 const rec = await buildQuranRecitation({
-                  surahNumber: Number(toolArgs.surahNumber),
-                  fromAyah: Number(toolArgs.fromAyah || 1),
+                  surahNumber: toolArgs.surahNumber !== undefined ? Number(toolArgs.surahNumber) : undefined,
+                  fromAyah: toolArgs.fromAyah !== undefined ? Number(toolArgs.fromAyah) : undefined,
                   toAyah: toolArgs.toAyah !== undefined ? Number(toolArgs.toAyah) : undefined,
                   reciter: typeof toolArgs.reciter === 'string' ? toolArgs.reciter : undefined,
+                  reciterMode: typeof toolArgs.reciterMode === 'string' ? toolArgs.reciterMode : undefined,
+                  ayahReciters: rawRules,
+                  reciterList: rawList,
+                  randomChoice: Boolean(toolArgs.randomChoice),
                   pauseMode: typeof toolArgs.pauseMode === 'string' ? toolArgs.pauseMode : undefined,
                   pauseSeconds: toolArgs.pauseSeconds !== undefined ? Number(toolArgs.pauseSeconds) : undefined,
                 });
@@ -2130,7 +2213,11 @@ export async function askQuranAssistant(params: {
                     : `الآيات ${rec.fromAyah} إلى ${rec.toAyah}`;
                 actionsExecuted.push({
                   tool: 'play_quran_recitation',
-                  label: `تلاوة ${rec.reciterName}`,
+                  label: rec.isRandomSelection
+                    ? 'تلاوة عشوائية على ذوقي'
+                    : rec.isMultiReciter
+                    ? 'تلاوة متنوعة بعدة قراء'
+                    : `تلاوة ${rec.reciterName}`,
                   ok: true,
                   summary: `سورة ${rec.surahName} (${rangeDesc})`,
                 });
@@ -2141,6 +2228,8 @@ export async function askQuranAssistant(params: {
                     response: {
                       ok: true,
                       reciter: rec.reciterName,
+                      isMultiReciter: Boolean(rec.isMultiReciter),
+                      isRandomSelection: Boolean(rec.isRandomSelection),
                       surahName: rec.surahName,
                       fromAyah: rec.fromAyah,
                       toAyah: rec.toAyah,
@@ -2203,13 +2292,15 @@ export async function askQuranAssistant(params: {
               recitationPayload.fromAyah === recitationPayload.toAyah
                 ? `الآية ${recitationPayload.fromAyah}`
                 : `الآيات ${recitationPayload.fromAyah} إلى ${recitationPayload.toAyah}`;
-            const pauseNote =
-              recitationPayload.pauseMode === 'fixed' && recitationPayload.pauseSeconds
-                ? ` (مع فاصل ${recitationPayload.pauseSeconds} ثوانٍ بين كل آية للترديد)`
-                : recitationPayload.pauseMode === 'auto_ayah'
-                ? ' (مع ترك مهلة مناسبة بعد كل آية حسب طولها ليرددها الطالب)'
-                : '';
-            reply = `إليكم تلاوة فضيلة ${recitationPayload.reciterName} — سورة ${recitationPayload.surahName} (${rangeDesc})${pauseNote}:`;
+            reply = recitationPayload.isRandomSelection
+              ? recitationPayload.isMultiReciter
+                ? `اخترتُ لكم على ذوقي: سورة ${recitationPayload.surahName} (${rangeDesc}) بتلاوة متصلة متنوعة (${recitationPayload.reciterName}):`
+                : `اخترتُ لكم على ذوقي تلاوة فضيلة ${recitationPayload.reciterName} — سورة ${recitationPayload.surahName} (${rangeDesc}):`
+              : recitationPayload.isMultiReciter
+              ? recitationPayload.fromAyah === recitationPayload.toAyah
+                ? `إليكم تلاوة متصلة للآية (${recitationPayload.fromAyah}) من سورة ${recitationPayload.surahName} بصوت ${recitationPayload.tracks.length} قارئاً متتاليين (${recitationPayload.reciterName}):`
+                : `إليكم تلاوة متصلة متنوعة لكل آية بصوت قارئ — سورة ${recitationPayload.surahName} (${rangeDesc}) · ${recitationPayload.reciterName}:`
+              : `إليكم تلاوة فضيلة ${recitationPayload.reciterName} — سورة ${recitationPayload.surahName} (${rangeDesc}):`;
             break;
           }
 

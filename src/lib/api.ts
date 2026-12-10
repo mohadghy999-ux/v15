@@ -179,6 +179,7 @@ export async function apiRequest<T = unknown>(
 
     if (
       res.status === 401 &&
+      Boolean(sentToken) &&
       code !== 'INVALID_DEVICE_PROFILE' &&
       !isExcluded401Path &&
       tokenMatchesCurrent
