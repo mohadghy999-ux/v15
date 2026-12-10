@@ -173,10 +173,16 @@ export async function apiRequest<T = unknown>(
     const isExcluded401Path =
       path.includes('/api/auth/') ||
       path.includes('/api/student-devices/') ||
+      path.includes('/api/device-accounts/') ||
       path.endsWith('/login');
     const tokenMatchesCurrent = sentToken === activeToken;
 
-    if (res.status === 401 && !isExcluded401Path && tokenMatchesCurrent) {
+    if (
+      res.status === 401 &&
+      code !== 'INVALID_DEVICE_PROFILE' &&
+      !isExcluded401Path &&
+      tokenMatchesCurrent
+    ) {
       setMemoryToken(null);
       setImpersonationId(null);
       if (onUnauthorizedCallback) {

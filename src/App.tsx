@@ -81,6 +81,14 @@ function saveCachedSessionHint(session: AuthSession | null): void {
   }
 }
 
+function isInvalidDeviceError(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status === 401 &&
+    (err.code === 'INVALID_DEVICE_PROFILE' || err.message.includes('تعريف الجهاز'))
+  );
+}
+
 export default function App() {
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(() => loadCachedBootstrap());
   const [bootstrapError, setBootstrapError] = useState<string | null>(null);
@@ -231,6 +239,9 @@ export default function App() {
 
   useEffect(() => {
     if (session) return;
+    if (sessionRestored) {
+      void initDeviceProfile().catch(() => undefined);
+    }
     const syncOnFocus = () => {
       if (document.visibilityState === 'visible') {
         void initDeviceProfile().catch(() => undefined);
@@ -242,7 +253,7 @@ export default function App() {
       window.removeEventListener('focus', syncOnFocus);
       document.removeEventListener('visibilitychange', syncOnFocus);
     };
-  }, [session, initDeviceProfile]);
+  }, [session, sessionRestored, initDeviceProfile]);
 
   useRealtime(
     session ? (session.kind === 'team' ? 'team' : 'user') : null,
@@ -274,22 +285,36 @@ export default function App() {
 
   const linkCurrentUserToDevice = useCallback(
     async (creds: { deviceProfileId: string; deviceSecret: string }) => {
-      try {
-        const res = await apiRequest<{ ok: boolean; accounts: DeviceAccount[] }>('/api/device-accounts/link-current', {
+      const sendLink = (activeCreds: { deviceProfileId: string; deviceSecret: string }) =>
+        apiRequest<{ ok: boolean; accounts: DeviceAccount[] }>('/api/device-accounts/link-current', {
           method: 'POST',
           body: JSON.stringify({
-            deviceProfileId: creds.deviceProfileId,
-            deviceSecret: creds.deviceSecret,
+            deviceProfileId: activeCreds.deviceProfileId,
+            deviceSecret: activeCreds.deviceSecret,
           }),
         });
+
+      try {
+        const res = await sendLink(creds);
         if (res.accounts) {
           setDeviceAccounts(res.accounts);
         }
-      } catch {
-        // Ignore background device linking failure
+      } catch (err) {
+        if (isInvalidDeviceError(err)) {
+          try {
+            clearStoredDeviceCredentials();
+            const freshCreds = await initDeviceProfile();
+            const retryRes = await sendLink(freshCreds);
+            if (retryRes.accounts) {
+              setDeviceAccounts(retryRes.accounts);
+            }
+          } catch {
+            // Ignore background device linking failure
+          }
+        }
       }
     },
-    []
+    [initDeviceProfile]
   );
 
   useEffect(() => {
@@ -307,8 +332,12 @@ export default function App() {
     setSession(nextSession);
     saveCachedSessionHint(nextSession);
     setTokenVersion((v) => v + 1);
-    const creds = await initDeviceProfile();
-    await linkCurrentUserToDevice(creds);
+    try {
+      const creds = await initDeviceProfile();
+      await linkCurrentUserToDevice(creds);
+    } catch {
+      // Ignore background device linking failure so login completes cleanly
+    }
   };
 
   const handleUpdateSessionUser = (updatedUser: AuthUser) => {
@@ -324,11 +353,6 @@ export default function App() {
       return next;
     });
   };
-
-  const isInvalidDeviceError = (err: unknown) =>
-    err instanceof ApiError &&
-    err.status === 401 &&
-    (err.code === 'INVALID_DEVICE_PROFILE' || err.message.includes('تعريف الجهاز'));
 
   const handleSwitchDeviceAccount = async (targetStudentId: number) => {
     const creds = loadStoredDeviceCredentials() || deviceCreds || (await initDeviceProfile());
@@ -355,13 +379,17 @@ export default function App() {
     } catch (err) {
       if (isInvalidDeviceError(err)) {
         clearStoredDeviceCredentials();
-        await initDeviceProfile().catch(() => {
+        const freshCreds = await initDeviceProfile().catch(() => {
           setDeviceCreds(null);
           setDeviceAccounts([]);
+          return null;
         });
-        throw new Error(
-          'انتهت صلاحية الربط السريع المحفوظ على هذا الجهاز. يرجى تسجيل الدخول أدناه لإعادة حفظ الحساب تلقائياً.'
-        );
+        if (session && !session.impersonation && freshCreds) {
+          await linkCurrentUserToDevice(freshCreds);
+          throw new Error('تم تحديث ربط هذا الجهاز بالخادم. يمكنك إعادة إضافة الحساب من النموذج أدناه.');
+        }
+        setAuthNotice('تم تحديث ربط هذا الجهاز. يرجى تسجيل الدخول أدناه لإعادة حفظ الحساب تلقائياً.');
+        return;
       }
       throw err;
     }

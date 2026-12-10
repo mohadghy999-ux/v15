@@ -173,6 +173,7 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
           user: data.user,
         });
       } else {
+        const activeCreds = deviceCreds || loadStoredDeviceCredentials();
         const data = await apiRequest<{
           token: string;
           username: string;
@@ -188,8 +189,8 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
             groupId: stdGroupId ? Number(stdGroupId) : null,
             password: stdPassword,
             confirmPassword: stdConfirmPassword,
-            deviceProfileId: deviceCreds?.deviceProfileId,
-            deviceSecret: deviceCreds?.deviceSecret,
+            deviceProfileId: activeCreds?.deviceProfileId,
+            deviceSecret: activeCreds?.deviceSecret,
           }),
         });
         setMemoryToken(data.token);
@@ -660,7 +661,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                           dir="auto"
                           placeholder="مثال: محمد محمود السعدني أو std_123456"
                           value={stdLoginUsername}
-                          onChange={(e) => setStdLoginUsername(e.target.value)}
+                          onChange={(e) => {
+                            if (error) setError(null);
+                            setStdLoginUsername(e.target.value);
+                          }}
                           className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#00A8E8] focus:bg-white focus:outline-none"
                         />
                       </div>
@@ -672,7 +676,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                             required
                             placeholder="اكتب الباسورد"
                             value={stdLoginPassword}
-                            onChange={(e) => setStdLoginPassword(e.target.value)}
+                            onChange={(e) => {
+                              if (error) setError(null);
+                              setStdLoginPassword(e.target.value);
+                            }}
                             className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 pl-10 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#00A8E8] focus:bg-white focus:outline-none"
                           />
                           <button
@@ -856,7 +863,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                           dir="auto"
                           placeholder="الاسم الكامل أو tch_123456 أو رقم الهاتف"
                           value={tchLoginUsername}
-                          onChange={(e) => setTchLoginUsername(e.target.value)}
+                          onChange={(e) => {
+                            if (error) setError(null);
+                            setTchLoginUsername(e.target.value);
+                          }}
                           className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 text-sm focus:border-[#00A8E8] focus:bg-white focus:outline-none"
                         />
                       </div>
@@ -868,7 +878,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                             required
                             placeholder="اكتب الباسورد"
                             value={tchLoginPassword}
-                            onChange={(e) => setTchLoginPassword(e.target.value)}
+                            onChange={(e) => {
+                              if (error) setError(null);
+                              setTchLoginPassword(e.target.value);
+                            }}
                             className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 pl-10 text-sm focus:border-[#00A8E8] focus:bg-white focus:outline-none"
                           />
                           <button
@@ -1015,7 +1028,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     dir="auto"
                     placeholder="مثال: 010xxxxxxxx أو اسم الشيخ"
                     value={shIdentifier}
-                    onChange={(e) => setShIdentifier(e.target.value)}
+                    onChange={(e) => {
+                      if (error) setError(null);
+                      setShIdentifier(e.target.value);
+                    }}
                     className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 text-sm focus:border-[#00A8E8] focus:bg-white focus:outline-none"
                   />
                 </div>
@@ -1030,7 +1046,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     minLength={6}
                     placeholder="اكتب الباسورد"
                     value={shPassword}
-                    onChange={(e) => setShPassword(e.target.value)}
+                    onChange={(e) => {
+                      if (error) setError(null);
+                      setShPassword(e.target.value);
+                    }}
                     className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFC] px-3.5 py-2.5 pl-10 text-sm focus:border-[#00A8E8] focus:bg-white focus:outline-none"
                   />
                   <button
@@ -1087,7 +1106,10 @@ export const AuthPortal: React.FC<AuthPortalProps> = ({
                     dir="ltr"
                     placeholder="••••••••••••••••"
                     value={teamAccessCode}
-                    onChange={(e) => setTeamAccessCode(e.target.value)}
+                    onChange={(e) => {
+                      if (error) setError(null);
+                      setTeamAccessCode(e.target.value);
+                    }}
                     className="w-full rounded-xl border border-slate-200/80 bg-[#F8FAFC] pr-10 pl-3.5 py-2.5 text-sm font-mono-num focus:border-[#00A8E8] focus:bg-white focus:outline-none"
                   />
                 </div>
